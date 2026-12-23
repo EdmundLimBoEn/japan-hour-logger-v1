@@ -6,7 +6,7 @@ from datetime import datetime
 from itertools import islice
 from typing import Any
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from radio_logger.database.models import AppEvent, Observation, Receiver, Session as RxSession, Station
@@ -207,7 +207,14 @@ class Repository:
     def latest_observations(self, limit: int = 25, receiver_id: str | None = None) -> list[Observation]:
         stmt = select(Observation).order_by(Observation.timestamp_utc.desc(), Observation.id.desc()).limit(limit)
         if receiver_id:
-            stmt = stmt.where(Observation.receiver_id == receiver_id)
+            match = Observation.receiver_id == receiver_id
+            if limit == 1 and self.session.get_bind().dialect.name == "sqlite":
+                # Probe the covering receiver index. For small or empty histories a sort
+                # is cheap; otherwise prefer walking the timestamp index newest first.
+                probe = select(Observation.id).where(match).offset(1024).limit(1)
+                if self.session.scalar(probe) is not None:
+                    match = func.likely(match)
+            stmt = stmt.where(match)
         return list(self.session.scalars(stmt))
 
     def iter_observations(self, *, chunk_size: int = 1000, **filters: Any) -> Iterator[Observation]:
@@ -224,13 +231,14 @@ class Repository:
         japan_only: bool = False,
         receiver_id: str | None = None,
     ) -> int:
-        stmt = select(func.count()).select_from(Observation).where(
+        # Keep the time range as the search key. A WHERE on is_japan can make
+        # SQLite visit every Japan decode ever recorded, even for a 15-minute count.
+        count = func.count(case((Observation.is_japan.is_(True), 1))) if japan_only else func.count()
+        stmt = select(count).select_from(Observation).where(
             Observation.timestamp_utc >= self._database_datetime(since)
         )
         if until:
             stmt = stmt.where(Observation.timestamp_utc < self._database_datetime(until))
-        if japan_only:
-            stmt = stmt.where(Observation.is_japan.is_(True))
         if receiver_id:
             stmt = stmt.where(Observation.receiver_id == receiver_id)
         return int(self.session.scalar(stmt) or 0)
