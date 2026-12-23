@@ -209,11 +209,15 @@ class Repository:
         if receiver_id:
             match = Observation.receiver_id == receiver_id
             if limit == 1 and self.session.get_bind().dialect.name == "sqlite":
-                # Probe the covering receiver index. For small or empty histories a sort
-                # is cheap; otherwise prefer walking the timestamp index newest first.
-                probe = select(Observation.id).where(match).offset(1024).limit(1)
+                # After ANALYZE on a single-receiver log, SQLite can scan for equality
+                # even for a missing receiver. Keep both small-history queries range seeks.
+                receiver_range = Observation.receiver_id.between(receiver_id, receiver_id)
+                probe = select(Observation.id).where(receiver_range).offset(1024).limit(1)
                 if self.session.scalar(probe) is not None:
+                    # Avoid sorting a large history: walk timestamps newest first.
                     match = func.likely(match)
+                else:
+                    match = receiver_range
             stmt = stmt.where(match)
         return list(self.session.scalars(stmt))
 

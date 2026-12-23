@@ -300,7 +300,7 @@ def test_summary_and_chart_totals_preserve_metrics_with_repeated_calls_and_missi
     }
 
     summary = analytics_client.get("/api/stats/summary", params=bounds)
-    chart = analytics_client.get("/api/stats/japan-hour", params=bounds)
+    chart = analytics_client.get("/api/stats/japan-hour", params={**bounds, "tz": "Asia/Singapore"})
 
     assert summary.status_code == chart.status_code == 200
     assert summary.json() == chart.json()["totals"] == expected

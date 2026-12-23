@@ -15,7 +15,9 @@ from radio_logger.database.repository import Repository
 
 
 @pytest.mark.parametrize("schema", ["create_all", "alembic"])
-def test_status_skips_old_history(schema, config, runtime, tmp_path, monkeypatch):
+@pytest.mark.parametrize("analyze", [False, True])
+def test_status_skips_old_history(schema, analyze, config, runtime, tmp_path, monkeypatch):
+    config.analytics.display_timezone = "Asia/Singapore"
     engine = make_engine(config.database.url)
     if schema == "alembic":
         root = Path(__file__).resolve().parents[1]
@@ -46,6 +48,9 @@ def test_status_skips_old_history(schema, config, runtime, tmp_path, monkeypatch
         for rx in (receiver, "other"):
             Repository(session).upsert_receiver(rx, rx, None, "Asia/Singapore")
         session.execute(insert(Observation), [row(-1440, True)] * 10_000)
+        if analyze:
+            # Statistics from a single-receiver log can outlive a receiver change.
+            session.connection().exec_driver_sql("ANALYZE")
         session.execute(
             insert(Observation),
             [
@@ -91,10 +96,15 @@ def test_status_skips_old_history(schema, config, runtime, tmp_path, monkeypatch
         assert (result["decodes_15m"], result["japan_decodes_15m"]) == (4, 2)
         assert (result["decodes_today"], result["japan_decodes_today"]) == (5, 1)
 
+    config.receiver.id = "new-receiver"
+    assert status()["last_decode"] is None
+    assert steps < 10_000  # A receiver-index scan alone exceeds this budget.
+
     # A receiver can be quiet while another keeps reporting.
+    config.receiver.id = receiver
     with factory.begin() as session:
         session.execute(insert(Observation), [row(-2, True, "other")] * 500)
     assert status()["last_decode"]["id"] == 10_003
 
-    config.receiver.id = "new-receiver"
-    assert status()["last_decode"] is None
+    config.receiver.id = "other"
+    assert status()["last_decode"]["id"] == 10_007
