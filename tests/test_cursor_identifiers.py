@@ -234,5 +234,5 @@ def test_migration_adopts_populated_cursor_with_large_identifiers(config, tmp_pa
         types = {column["name"]: column["type"] for column in columns}
         assert types["device"] == types["inode"] == "BIGINT"
         assert session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
-            "0002_input_cursors"
+            "0003_status_indexes"
         )

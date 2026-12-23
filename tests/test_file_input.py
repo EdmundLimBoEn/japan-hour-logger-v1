@@ -57,7 +57,7 @@ def test_alembic_upgrade_adopts_cursor_table_created_during_startup(config, tmp_
     command.upgrade(migration_config, "head")
     command.upgrade(migration_config, "head")
     with factory() as session:
-        assert session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002_input_cursors"
+        assert session.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003_status_indexes"
         assert session.scalar(select(func.count()).select_from(Observation)) == 1
         assert session.scalar(select(func.count()).select_from(InputCursor)) == 0
 
