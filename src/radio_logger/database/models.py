@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -117,6 +117,15 @@ class Observation(Base):
     fingerprint: Mapped[str] = mapped_column(String(256), index=True)
     raw_payload: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_japan: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+
+    __table_args__ = (
+        # /api/status asks for the newest row of one receiver. Without this the
+        # single-column receiver_id index matches every row and sorts them all.
+        Index("ix_observations_receiver_timestamp", "receiver_id", "timestamp_utc"),
+        # /api/status counts Japan rows in a time window. The single-column
+        # is_japan index walks every Japan row ever stored.
+        Index("ix_observations_japan_timestamp", "is_japan", "timestamp_utc"),
+    )
 
     receiver: Mapped[Receiver] = relationship(back_populates="observations")
 
